@@ -179,14 +179,40 @@ void Server::addFd(int fd,short event)
 void Server::handleCgiEvent(int fd, short rev)
 {
     CgiJob* job = _cgiFds[fd];
-    Client& client = *getClient(job->client_fd);
-    
+    Client* clientPtr = getClient(job->client_fd);
+    if (!clientPtr)
+    {
+        abortCgi(*job);
+        return;
+    }
+    Client& client = *clientPtr;
+
     CgiHandler handler(client.getRequest().getRaw(), *job->loc,*job->cfg, job->path);
     handler.process(*job, fd, rev);
 
     if (!job->done)
         return;
     finishCgi(*job);
+}
+
+void Server::abortCgi(CgiJob& job)
+{
+    // The client disconnected while its CGI was still running.
+    kill(job.pid, SIGKILL);
+    int status = 0;
+    waitpid(job.pid, &status, 0);
+
+    removeFd(job.stdin_fd);
+    removeFd(job.stdout_fd);
+    _cgiFds.erase(job.stdin_fd);
+    _cgiFds.erase(job.stdout_fd);
+
+    if (fcntl(job.stdin_fd, F_GETFD) != -1)
+        close(job.stdin_fd);
+    if (fcntl(job.stdout_fd, F_GETFD) != -1)
+        close(job.stdout_fd);
+
+    delete &job;
 }
 
 void Server::finishCgi(CgiJob& job)

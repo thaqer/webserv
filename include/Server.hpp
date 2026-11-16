@@ -72,6 +72,7 @@ private:
     void addFd(int fd,short event);
     void handleCgiEvent(int fd, short rev);
     void finishCgi(CgiJob& job);
+    void abortCgi(CgiJob& job);
 public:
     Server();
     Server(const ConfigParser& config);
