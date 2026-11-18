@@ -215,6 +215,33 @@ void Server::abortCgi(CgiJob& job)
     delete &job;
 }
 
+// The client's CGI ran too long: stop it and answer 504 instead of
+// silently closing the connection. Returns false if no CGI is running.
+bool Server::timeoutCgi(Client& client)
+{
+    CgiJob* job = NULL;
+    for (std::map<int, CgiJob*>::iterator it = _cgiFds.begin(); it != _cgiFds.end(); ++it)
+    {
+        if (it->second->client_fd == client.getFd())
+        {
+            job = it->second;
+            break;
+        }
+    }
+    if (!job)
+        return false;
+    const ServerConfig* cfg = job->cfg;
+    abortCgi(*job);
+
+    ActionResult result;
+    result.status = GATEWAY_TIMEOUT;
+    client.getResponse().buildFromResult(result, *cfg);
+    client._state = SENDING;
+    client.touch();
+    setPollEvent(client.getFd(), POLLOUT);
+    return true;
+}
+
 void Server::finishCgi(CgiJob& job)
 {
     int status = 0;
@@ -289,6 +316,12 @@ void Server::checkTimeouts()
     time_t now = time(NULL);
     for (std::map<int, Client>::iterator it = _clients.begin(); it != _clients.end();)
     {
+        if (it->second.isTimeout(now) && it->second._state != SENDING
+            && timeoutCgi(it->second))
+        {
+            ++it;
+            continue;
+        }
         if (it->second.isTimeout(now))
         {
             int clientFd = it->first;

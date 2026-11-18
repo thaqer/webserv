@@ -74,8 +74,12 @@ bool HttpParser::finalize_headers()
 	std::map<std::string, std::string>::const_iterator cl =request.headers.find("content-length");
 	if (cl != request.headers.end())
 	{
+		// Digits only: ">>" into an unsigned type would turn "-5" into a huge
+		// number, and would accept trailing junk such as "12abc".
 		std::istringstream iss(cl->second);
-		if (!(iss >> content_length))
+		if (cl->second.empty()
+			|| cl->second.find_first_not_of("0123456789") != std::string::npos
+			|| !(iss >> content_length))
 		{
 			set_error(400);
 			return(false);
@@ -101,8 +105,6 @@ bool HttpParser::finalize_headers()
 		state = PARSE_COMPLETE;
 	}
 	std::map<std::string, std::string>::const_iterator conn = request.headers.find("connection");
-	for (size_t i = 0; i < normalize_header_key(conn->second).size(); ++i)
-        normalize_header_key(conn->second) = std::tolower(normalize_header_key(conn->second)[i]);
 	if (conn != request.headers.end())
 	{
 		if (normalize_header_key(conn->second) == "keep-alive")

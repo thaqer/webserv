@@ -14,7 +14,7 @@ The server can serve static websites, handle file uploads, delete files, run CGI
 
 - Non-blocking I/O driven by a single `poll()` loop
 - Multiple virtual servers (multiple `server {}` blocks in one config file)
-- HTTP methods: `GET`, `POST`, `DELETE`
+- HTTP methods: `GET`, `HEAD`, `POST`, `DELETE` (others get `501`)
 - Static file serving with correct MIME types
 - Directory listing (autoindex)
 - File uploads (raw POST body; filename extracted from multipart/form-data headers)
@@ -23,7 +23,7 @@ The server can serve static websites, handle file uploads, delete files, run CGI
 - Chunked transfer encoding (request parsing and de-chunking before CGI)
 - HTTP redirects
 - Custom error pages per status code
-- Client timeout handling
+- Client timeout handling (30 seconds), and `504 Gateway Timeout` for a CGI script that runs too long
 - Keep-alive connections
 
 ## Instructions
@@ -56,32 +56,44 @@ make re       # fclean + all
 ./webserv [configuration_file]
 ```
 
-If no config file is given, it defaults to `config/web.conf`.
+If no config file is given, it defaults to `config/web.conf`. Run it from the repository root, because the paths in the config are relative to it.
 
-Examples:
+The included `config/web.conf` starts two servers:
+
+| Address | What is there |
+|---|---|
+| `http://127.0.0.1:8080/` | `www/site_a`: the main test site |
+| `/list/` | a directory listing (autoindex) |
+| `/with-index/` | a folder with autoindex off and no index file (`403`) |
+| `/redirect-me` | a `301` redirect to `/with-index/` |
+| `/upload/` | upload with `POST`, read back with `GET` |
+| `/delete/` | the same folder, where `DELETE` is allowed |
+| `/tiny-body/` | accepts at most 16 bytes, so larger bodies get `413` |
+| `/cgi-bin/` | Python CGI scripts |
+| `http://127.0.0.1:9090/` | `www/site_b`: a second server, `GET` only |
+
+Try it with `curl`:
 
 ```bash
-./webserv config/web.conf
-```
-
-Once running, open your browser and go to `http://127.0.0.1:8080` (or whatever port your config file uses).
-
-You can also test with `curl`:
-
-```bash
-# GET a file
+# Get the home page
 curl http://127.0.0.1:8080/
 
-# Upload a file
-curl -X POST http://127.0.0.1:8080/upload --data-binary @myfile.txt
+# Upload a file, read it back, then delete it
+curl -X POST --data-binary @myfile.txt http://127.0.0.1:8080/upload/myfile.txt
+curl http://127.0.0.1:8080/upload/myfile.txt
+curl -X DELETE http://127.0.0.1:8080/delete/myfile.txt
 
-# Delete a file
-curl -X DELETE http://127.0.0.1:8080/upload/myfile.txt
+# Upload like an HTML form does (the name comes from the form data)
+curl -F "file=@myfile.txt" http://127.0.0.1:8080/upload/
+
+# Run a CGI script with a query string, and with a POST body
+curl "http://127.0.0.1:8080/cgi-bin/env_echo.py?a=1&b=2"
+curl -X POST --data "x=42" http://127.0.0.1:8080/cgi-bin/env_echo.py
 ```
 
 ### Configuration file format
 
-The config file uses an nginx-style format. A minimal example:
+The config file uses an nginx-style format. A short example:
 
 ```
 server {
@@ -90,7 +102,7 @@ server {
     index index.html;
     client_max_body_size 10000000;
 
-    error_page 404 /errors/404.html;
+    error_page 404 ./www/errors/404.html;
 
     cgi .py /usr/bin/python3;
     cgi .php /usr/bin/php-cgi;
@@ -122,12 +134,13 @@ Supported directives:
 | `root` | server / location | filesystem root directory |
 | `index` | server / location | default file for directory requests |
 | `client_max_body_size` | server | max request body in bytes |
+| `max_body_size` | location | max request body in bytes for this location |
 | `error_page` | server | custom page per status code |
 | `cgi` | server / location | file extension and interpreter path |
 | `allowed_methods` | location | space-separated list of HTTP methods |
 | `autoindex` | location | `on` / `off` — enables directory listing |
 | `upload_enable` | location | `on` to allow file uploads |
-| `upload_store` | location | directory where uploaded files are saved |
+| `upload_store` | location | directory where uploaded files are saved (default: the location's `root`) |
 | `redirect` | location | HTTP redirect (code + target URL) |
 
 ## Project structure
@@ -145,7 +158,7 @@ webserv/
 │   ├── http_parser*  # HTTP/1.1 request parser
 │   ├── http_response* # response builder
 │   └── main.cpp
-├── www/              # default web root with example pages and CGI scripts
+├── www/              # the two test sites used by config/web.conf
 └── Makefile
 ```
 
@@ -169,3 +182,7 @@ We used Claude during this project. Here is an honest breakdown of how and where
 - **Code review**: We used AI to review specific files and point out things we might have missed — for example edge cases in the HTTP parser or the CGI pipe handling. We then discussed the feedback as a team and decided what to apply.
 
 - **What we did not use AI for**: The core logic — the `poll()` event loop, the request state machine, the decision layer, the config parser, and the handler classes — was designed and written by us. We used AI as a reference tool, not as a code generator for the main parts.
+
+## Authors
+
+dqaddomi, malsharq and tbaniatt ([thaqer](https://github.com/thaqer)), 42 Amman.

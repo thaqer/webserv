@@ -34,6 +34,7 @@ class Client {
         void appendData(const char* data, std::size_t len);
         bool writeData();
         bool isTimeout(time_t now) const;
+        void touch();
         void reset();
         int getFd() const;
         int getState() const;

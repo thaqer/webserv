@@ -1,0 +1,4 @@
+webserv
+obj/
+www/site_a/uploads/*
+!www/site_a/uploads/.gitkeep

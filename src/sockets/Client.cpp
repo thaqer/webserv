@@ -54,6 +54,11 @@ bool Client::isTimeout(time_t now) const
     return difftime(now, _lastActive) > 30;
 }
 
+void Client::touch()
+{
+    _lastActive = time(NULL);
+}
+
 void Client::reset()
 {
     _readBuf.clear();
